@@ -60,10 +60,10 @@ pool = ConnectionPool(
 )
 
 
-def is_decimal(s):
-    """Returns True if string is a parseable float number."""
+def is_integer(s):
+    """Returns True if string is a parseable int number."""
     try:
-        float(s)
+        int(s)
         return True
     except ValueError:
         return False
@@ -94,6 +94,10 @@ def departures(partida):
     
     with pool.connection() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(partida)s", {"partida": partida})
+            if cur.fetchone() is None:
+                return jsonify({"message": "Airport not found.", "status": "error"}), 404
+
             voos = cur.execute(
                 """
                 SELECT no_serie, hora_partida, chegada
@@ -113,9 +117,19 @@ def departures(partida):
 @limiter.limit("1 per second")
 def flights(partida, chegada):
     """Show the next 3 flights between two airports."""
-    
+    if partida == chegada:
+        return jsonify({"message": "Departure and arrival airports must be different.", "status": "error"}), 400
+
     with pool.connection() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(partida)s", {"partida": partida})
+            if cur.fetchone() is None:
+                return jsonify({"message": "Departure airport not found.", "status": "error"}), 404
+            
+            cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(chegada)s", {"chegada": chegada})
+            if cur.fetchone() is None:
+                return jsonify({"message": "Arrival airport not found.", "status": "error"}), 404
+            
             voos = cur.execute(
                 """
                 SELECT no_serie, hora_partida
@@ -131,6 +145,53 @@ def flights(partida, chegada):
             log.debug(f"Found {cur.rowcount} rows.")
     
     return jsonify(voos), 200
+
+@app.route("/checkin/<bilhete>/", methods=("POST",))
+@limiter.limit("1 per second")
+def checkin(bilhete):
+    if not is_integer(bilhete):
+        return jsonify({"message": "Invalid bilhete number.", "status": "error"}), 400
+
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                WITH ticket_info AS (
+                    SELECT voo_id, prim_classe
+                    FROM bilhete
+                    WHERE id = %(bilhete)s
+                ),
+                available_seat AS (
+                    SELECT lugar
+                    FROM assento
+                    JOIN ticket_info ti ON s.plane_id = (SELECT plane_id FROM flights WHERE flight_id = ti.flight_id)
+                    WHERE s.class = (SELECT class FROM ticket_info)
+                      AND s.is_occupied = FALSE
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                ),
+                update_ticket AS (
+                    UPDATE tickets t
+                    SET checked_in = TRUE,
+                        seat = (SELECT seat_number FROM available_seat)
+                    WHERE t.bilhete = %(bilhete)s
+                      AND NOT t.checked_in
+                    RETURNING t.bilhete, t.seat
+                )
+                UPDATE seats s
+                SET is_occupied = TRUE
+                FROM update_ticket ut
+                WHERE s.seat_number = ut.seat;
+                """,
+                {"bilhete": bilhete},
+            )
+
+            if cur.rowcount == 0:
+                return jsonify({"message": "Bilhete not found, already checked in, or no seat available.", "status": "error"}), 404
+
+            conn.commit()
+
+    return "", 204
 
 @app.route("/ping", methods=("GET",))
 @limiter.exempt
