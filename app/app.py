@@ -43,7 +43,7 @@ limiter = Limiter(
 
 # Use the DATABASE_URL environment variable if it exists, otherwise use the default.
 # Use the format postgres://username:password@hostname/database_name to connect to the database.
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://bank:bank@postgres/bank")
+DATABASE_URL = os.environ.get("DATABASE_URL", "postgres://aviacao:aviacao@postgres/aviacao")
 
 pool = ConnectionPool(
     conninfo=DATABASE_URL,
@@ -68,149 +68,69 @@ def is_decimal(s):
     except ValueError:
         return False
 
-
 @app.route("/", methods=("GET",))
-@app.route("/accounts", methods=("GET",))
 @limiter.limit("1 per second")
-def account_index():
-    """Show all the accounts, most recent first."""
+def airports_index():
+    """Show all the airports, most recent first."""
 
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            accounts = cur.execute(
+            airports = cur.execute(
                 """
-                SELECT account_number, branch_name, balance
-                FROM account
-                ORDER BY account_number DESC;
+                SELECT nome, cidade
+                FROM aeroporto
+                ORDER BY cidade DESC;
                 """,
                 {},
             ).fetchall()
             log.debug(f"Found {cur.rowcount} rows.")
 
-    return jsonify(accounts), 200
+    return jsonify(airports), 200
 
-
-@app.route("/accounts/<account_number>/update", methods=("GET",))
+@app.route("/voos/<partida>", methods=("GET",))
 @limiter.limit("1 per second")
-def account_update_view(account_number):
-    """Show the page to update the account balance."""
-
+def departures(partida):
+    """Show all the flights departing from a given airport in the next 12 hours."""
+    
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            account = cur.execute(
+            voos = cur.execute(
                 """
-                SELECT account_number, branch_name, balance
-                FROM account
-                WHERE account_number = %(account_number)s;
+                SELECT no_serie, hora_partida, chegada
+                FROM voo
+                WHERE partida = %(partida)s
+                AND hora_partida > NOW()
+                AND hora_partida < NOW() + INTERVAL '12 hours'
+                ORDER BY hora_partida;
                 """,
-                {"account_number": account_number},
-            ).fetchone()
+                {"partida": partida},
+            ).fetchall()
             log.debug(f"Found {cur.rowcount} rows.")
+    
+    return jsonify(voos), 200
 
-    # At the end of the `connection()` context, the transaction is committed
-    # or rolled back, and the connection returned to the pool.
-
-    if account is None:
-        return jsonify({"message": "Account not found.", "status": "error"}), 404
-
-    return jsonify(account), 200
-
-
-@app.route(
-    "/accounts/<account_number>/update",
-    methods=(
-        "PUT",
-        "POST",
-    ),
-)
-def account_update_save(account_number):
-    """Update the account balance."""
-
-    balance = request.args.get("balance")
-
-    error = None
-
-    if not balance:
-        error = "Balance is required."
-    if not is_decimal(balance):
-        error = "Balance is required to be decimal."
-
-    if error is not None:
-        return jsonify({"message": error, "status": "error"}), 400
-    else:
-        with pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE account
-                    SET balance = %(balance)s
-                    WHERE account_number = %(account_number)s;
-                    """,
-                    {"account_number": account_number, "balance": balance},
-                )
-                # The result of this statement is persisted immediately by the database
-                # because the connection is in autocommit mode.
-                log.debug(f"Updated {cur.rowcount} rows.")
-
-                if cur.rowcount == 0:
-                    return (
-                        jsonify({"message": "Account not found.", "status": "error"}),
-                        404,
-                    )
-
-        # The connection is returned to the pool at the end of the `connection()` context but,
-        # because it is not in a transaction state, no COMMIT is executed.
-
-        return "", 204
-
-
-@app.route(
-    "/accounts/<account_number>/delete",
-    methods=(
-        "DELETE",
-        "POST",
-    ),
-)
-def account_delete(account_number):
-    """Delete the account."""
-
+@app.route("/voos/<partida>/<chegada>", methods=("GET",))
+@limiter.limit("1 per second")
+def flights(partida, chegada):
+    """Show the next 3 flights between two airports."""
+    
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            try:
-                with conn.transaction():
-                    # BEGIN is executed, a transaction started
-                    cur.execute(
-                        """
-                        DELETE FROM depositor
-                        WHERE account_number = %(account_number)s;
-                        """,
-                        {"account_number": account_number},
-                    )
-                    cur.execute(
-                        """
-                        DELETE FROM account
-                        WHERE account_number = %(account_number)s;
-                        """,
-                        {"account_number": account_number},
-                    )
-                    # These two operations run atomically in the same transaction
-            except Exception as e:
-                return jsonify({"message": str(e), "status": "error"}), 500
-            else:
-                # COMMIT is executed at the end of the block.
-                # The connection is in idle state again.
-                log.debug(f"Deleted {cur.rowcount} rows.")
-
-                if cur.rowcount == 0:
-                    return (
-                        jsonify({"message": "Account not found.", "status": "error"}),
-                        404,
-                    )
-
-    # The connection is returned to the pool at the end of the `connection()` context
-
-    return "", 204
-
+            voos = cur.execute(
+                """
+                SELECT no_serie, hora_partida
+                FROM voo
+                WHERE partida = %(partida)s
+                AND chegada = %(chegada)s
+                AND hora_partida > NOW()
+                ORDER BY hora_partida
+                LIMIT 3;
+                """,
+                {"partida": partida, "chegada": chegada},
+            ).fetchall()
+            log.debug(f"Found {cur.rowcount} rows.")
+    
+    return jsonify(voos), 200
 
 @app.route("/ping", methods=("GET",))
 @limiter.exempt
