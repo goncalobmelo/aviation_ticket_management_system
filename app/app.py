@@ -6,6 +6,7 @@ from logging.config import dictConfig
 
 from flask import Flask, jsonify, request
 from flask_limiter import Limiter
+from ast import literal_eval
 from flask_limiter.util import get_remote_address
 from psycopg.rows import namedtuple_row
 from psycopg_pool import ConnectionPool
@@ -59,14 +60,10 @@ pool = ConnectionPool(
     timeout=5,
 )
 
-
-def is_integer(s):
-    """Returns True if string is a parseable int number."""
-    try:
-        int(s)
-        return True
-    except ValueError:
+def isNIF(nif):
+    if len(nif) != 9 or not nif.isdigit():
         return False
+    return True
 
 @app.route("/", methods=("GET",))
 @limiter.limit("1 per second")
@@ -83,7 +80,6 @@ def airports_index():
                 """,
                 {},
             ).fetchall()
-            log.debug(f"Found {cur.rowcount} rows.")
 
     return jsonify(airports), 200
 
@@ -109,7 +105,6 @@ def departures(partida):
                 """,
                 {"partida": partida},
             ).fetchall()
-            log.debug(f"Found {cur.rowcount} rows.")
     
     return jsonify(voos), 200
 
@@ -118,7 +113,7 @@ def departures(partida):
 def flights(partida, chegada):
     """Show the next 3 flights between two airports."""
     if partida == chegada:
-        return jsonify({"message": "Departure and arrival airports must be different.", "status": "error"}), 400
+        return jsonify({"message": "Departure and arrival airports must be different.", "status": "error"}), 404
 
     with pool.connection() as conn:
         with conn.cursor() as cur:
@@ -142,56 +137,128 @@ def flights(partida, chegada):
                 """,
                 {"partida": partida, "chegada": chegada},
             ).fetchall()
-            log.debug(f"Found {cur.rowcount} rows.")
     
     return jsonify(voos), 200
+
+@app.route("/compra/<voo>/", methods=("POST",))
+@limiter.limit("1 per second")
+def compra(voo):
+    nif_cliente = request.args.get("nif_cliente")
+    bilhetes_raw = request.args.get("bilhetes")
+
+    if not nif_cliente or not bilhetes_raw:
+        return jsonify({"message": "Parâmetros obrigatórios ausentes.", "status": "error"}), 400
+
+    try:
+        bilhetes = literal_eval(bilhetes_raw)
+        if not isinstance(bilhetes, list) or not all(isinstance(p, tuple) and len(p) == 2 for p in bilhetes):
+            raise ValueError
+    except Exception:
+        return jsonify({"message": "Formato de 'bilhetes' inválido. Esperado: [(nome, classe), ...]", "status": "error"}), 400
+
+    with pool.connection() as conn:
+        try:
+            conn.execute("BEGIN")
+            with conn.cursor() as cur:
+                info_voo = cur.execute("""
+                    SELECT partida, no_serie 
+                    FROM voo 
+                    WHERE id = %(voo)s
+                """, {"voo": voo}).fetchone()
+
+                if not info_voo:
+                    return jsonify({"message": "Voo não encontrado.", "status": "error"}), 404
+
+                partida = info_voo[0]
+                no_serie = info_voo[1]
+
+                codigo_reserva = cur.execute("""
+                    INSERT INTO venda (nif_cliente, balcao, hora)
+                    VALUES (%(nif_cliente)s, %(balcao)s, NOW())
+                    RETURNING codigo_reserva
+                """, {"nif_cliente": nif_cliente, "balcao": partida}).fetchone()[0]
+
+                bilhetes_criados = []
+
+                for nome, classe in bilhetes:
+                    prim_classe = classe.lower() == 'true'
+                    preco = 200 if prim_classe else 90
+
+                    bilhete_id = cur.execute("""
+                        INSERT INTO bilhete (voo_id, codigo_reserva, nome_passegeiro, preco, prim_classe, lugar, no_serie)
+                        VALUES (%(voo)s, %(codigo_reserva)s, %(nome)s, %(preco)s, %(prim_classe)s, NULL, %(no_serie)s)
+                        RETURNING id
+                    """, {
+                        "voo": voo, "codigo_reserva": codigo_reserva, "nome": nome,
+                        "preco": preco, "prim_classe": prim_classe, "no_serie": no_serie
+                    }).fetchone()[0]
+
+                    bilhetes_criados.append({"id": bilhete_id, "nome": nome, "classe": classe, "lugar": None})
+
+                conn.commit()
+
+                return jsonify({
+                    "message": "Compra realizada com sucesso.",
+                    "reserva": codigo_reserva,
+                    "bilhetes": bilhetes_criados
+                }), 201
+
+        except Exception as e:
+            conn.rollback()
+            return jsonify({
+                "message": str(e),
+                "status": "error"
+            }), 409
 
 @app.route("/checkin/<bilhete>/", methods=("POST",))
 @limiter.limit("1 per second")
 def checkin(bilhete):
-    if not is_integer(bilhete):
-        return jsonify({"message": "Invalid bilhete number.", "status": "error"}), 400
-
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
+            ticket_data = cur.execute(
                 """
-                WITH ticket_info AS (
-                    SELECT voo_id, prim_classe
-                    FROM bilhete
-                    WHERE id = %(bilhete)s
-                ),
-                available_seat AS (
-                    SELECT lugar
-                    FROM assento
-                    JOIN ticket_info ti ON s.plane_id = (SELECT plane_id FROM flights WHERE flight_id = ti.flight_id)
-                    WHERE s.class = (SELECT class FROM ticket_info)
-                      AND s.is_occupied = FALSE
-                    LIMIT 1
-                    FOR UPDATE SKIP LOCKED
-                ),
-                update_ticket AS (
-                    UPDATE tickets t
-                    SET checked_in = TRUE,
-                        seat = (SELECT seat_number FROM available_seat)
-                    WHERE t.bilhete = %(bilhete)s
-                      AND NOT t.checked_in
-                    RETURNING t.bilhete, t.seat
-                )
-                UPDATE seats s
-                SET is_occupied = TRUE
-                FROM update_ticket ut
-                WHERE s.seat_number = ut.seat;
+                SELECT b.voo_id, b.prim_classe, v.no_serie
+                FROM bilhete b
+                JOIN voo v ON b.voo_id = v.id
+                WHERE b.id = %(bilhete)s AND b.lugar IS NULL
                 """,
-                {"bilhete": bilhete},
+                {"bilhete": bilhete}
+            ).fetchone()
+
+            if not ticket_data:
+                return jsonify({
+                    "message": "Bilhete não encontrado ou já foi usado para check-in.", 
+                    "status": "error"
+                }), 404
+
+            voo_id, prim_classe, no_serie = ticket_data
+
+            assento = cur.execute(
+                """
+                SELECT a.lugar
+                FROM assento a
+                WHERE a.no_serie = %(no_serie)s
+                  AND a.prim_classe = %(prim_classe)s
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bilhete b2
+                      WHERE b2.voo_id = %(voo_id)s AND b2.lugar = a.lugar
+                  )
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+                """,
+                {"no_serie": no_serie, "prim_classe": prim_classe, "voo_id": voo_id}
+            ).fetchone()
+
+            if not assento:
+                return jsonify({"message": "Nenhum assento disponível.", "status": "error"}), 404
+
+            cur.execute(
+                "UPDATE bilhete SET lugar = %(lugar)s, no_serie = %(no_serie)s WHERE id = %(bilhete)s",
+                {"lugar": assento[0], "no_serie": no_serie, "bilhete": bilhete}
             )
 
-            if cur.rowcount == 0:
-                return jsonify({"message": "Bilhete not found, already checked in, or no seat available.", "status": "error"}), 404
-
-            conn.commit()
-
     return "", 204
+
 
 @app.route("/ping", methods=("GET",))
 @limiter.exempt

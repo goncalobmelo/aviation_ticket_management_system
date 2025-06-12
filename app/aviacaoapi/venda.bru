@@ -1,0 +1,16 @@
+meta {
+  name: venda
+  type: http
+  seq: 5
+}
+
+post {
+  url: http://127.0.0.1:8080/compra/1100?nif_cliente=123456789&bilhetes=[("João","False"),("Maria","True")]
+  body: none
+  auth: inherit
+}
+
+params:query {
+  nif_cliente: 123456789
+  bilhetes: [("João","False"),("Maria","True")]
+}

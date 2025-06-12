@@ -1188,7 +1188,6 @@ voo_id,codigo_reserva,nome_passegeiro,preco,prim_classe,lugar,no_serie
 118,193,Alyssa Coleman,90.0,FALSE,20A,10743
 118,194,Mrs. Jill Thomas,200.0,TRUE,2C,10743
 118,194,James Williams,200.0,TRUE,1D,10743
-118,194,James Williams,90.0,FALSE,15D,10743
 118,194,Tracy Patrick,90.0,FALSE,20F,10743
 118,194,Tommy Ramirez,90.0,FALSE,8B,10743
 118,194,Kiara Evans,90.0,FALSE,5B,10743
@@ -8463,7 +8462,6 @@ voo_id,codigo_reserva,nome_passegeiro,preco,prim_classe,lugar,no_serie
 862,1326,Felicia Miller,200.0,TRUE,2C,10743
 862,1326,Derrick Miranda,200.0,TRUE,3B,10743
 862,1326,Kelly Krause,90.0,FALSE,22C,10743
-862,1326,Kelly Krause,90.0,FALSE,12D,10743
 862,1327,Michelle Thompson,200.0,TRUE,2F,10743
 862,1327,Amy Ellison,200.0,TRUE,1F,10743
 862,1327,Brenda Thomas,200.0,TRUE,3A,10743
@@ -23300,7 +23298,6 @@ voo_id,codigo_reserva,nome_passegeiro,preco,prim_classe,lugar,no_serie
 1154,3684,James Miller,90.0,FALSE,NULL,10744
 1154,3684,Edward Adams,90.0,FALSE,NULL,10744
 1154,3684,Tiffany Taylor,90.0,FALSE,NULL,10744
-1154,3684,James Miller,90.0,FALSE,NULL,10744
 1154,3684,David Cross,90.0,FALSE,NULL,10744
 1154,3684,Joseph Mckay,90.0,FALSE,NULL,10744
 1154,3684,Karen Wilson,90.0,FALSE,NULL,10744
@@ -38327,7 +38324,6 @@ voo_id,codigo_reserva,nome_passegeiro,preco,prim_classe,lugar,no_serie
 284,6053,James Richard,90.0,FALSE,25D,23437
 284,6053,Scott Lewis,90.0,FALSE,10B,23437
 284,6053,Emma Carter,90.0,FALSE,24B,23437
-284,6053,Susan Carter,90.0,FALSE,13F,23437
 284,6054,Sean Morales,200.0,TRUE,3E,23437
 284,6054,Renee Bates,90.0,FALSE,26D,23437
 284,6054,Krista Wheeler,90.0,FALSE,11D,23437
