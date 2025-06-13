@@ -67,12 +67,10 @@ def isNIF(nif):
 
 @app.route("/", methods=("GET",))
 @limiter.limit("1 per second")
-def airports_index():
-    """Show all the airports, most recent first."""
-
+def aeroportos():
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            airports = cur.execute(
+            aeroportos = cur.execute(
                 """
                 SELECT nome, cidade
                 FROM aeroporto
@@ -81,18 +79,16 @@ def airports_index():
                 {},
             ).fetchall()
 
-    return jsonify(airports), 200
+    return jsonify(aeroportos), 200
 
 @app.route("/voos/<partida>", methods=("GET",))
 @limiter.limit("1 per second")
-def departures(partida):
-    """Show all the flights departing from a given airport in the next 12 hours."""
-    
+def partidas(partida):
     with pool.connection() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(partida)s", {"partida": partida})
             if cur.fetchone() is None:
-                return jsonify({"message": "Airport not found.", "status": "error"}), 404
+                return jsonify({"message": "Aeroporto não encontrado.", "status": "error"}), 404
 
             voos = cur.execute(
                 """
@@ -110,20 +106,19 @@ def departures(partida):
 
 @app.route("/voos/<partida>/<chegada>", methods=("GET",))
 @limiter.limit("1 per second")
-def flights(partida, chegada):
-    """Show the next 3 flights between two airports."""
+def voos(partida, chegada):
     if partida == chegada:
-        return jsonify({"message": "Departure and arrival airports must be different.", "status": "error"}), 404
+        return jsonify({"message": "Partida e chegada devem ser aeroportos diferentes.", "status": "error"}), 404
 
     with pool.connection() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(partida)s", {"partida": partida})
             if cur.fetchone() is None:
-                return jsonify({"message": "Departure airport not found.", "status": "error"}), 404
+                return jsonify({"message": "Aeroporto de partida não encontrado.", "status": "error"}), 404
             
             cur.execute("SELECT 1 FROM aeroporto WHERE codigo = %(chegada)s", {"chegada": chegada})
             if cur.fetchone() is None:
-                return jsonify({"message": "Arrival airport not found.", "status": "error"}), 404
+                return jsonify({"message": "Aeroporto de chegada não encontrado.", "status": "error"}), 404
             
             voos = cur.execute(
                 """
@@ -215,7 +210,7 @@ def compra(voo):
 def checkin(bilhete):
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            ticket_data = cur.execute(
+            data_bilhete = cur.execute(
                 """
                 SELECT b.voo_id, b.prim_classe, v.no_serie
                 FROM bilhete b
@@ -225,13 +220,13 @@ def checkin(bilhete):
                 {"bilhete": bilhete}
             ).fetchone()
 
-            if not ticket_data:
+            if not data_bilhete:
                 return jsonify({
                     "message": "Bilhete não encontrado ou já foi usado para check-in.", 
                     "status": "error"
                 }), 404
 
-            voo_id, prim_classe, no_serie = ticket_data
+            voo_id, prim_classe, no_serie = data_bilhete
 
             assento = cur.execute(
                 """
