@@ -139,17 +139,27 @@ def voos(partida, chegada):
 @limiter.limit("1 per second")
 def compra(voo):
     nif_cliente = request.args.get("nif_cliente")
-    bilhetes_raw = request.args.get("bilhetes")
-
-    if not nif_cliente or not bilhetes_raw:
-        return jsonify({"message": "Parâmetros obrigatórios ausentes.", "status": "error"}), 400
-
+    
     try:
-        bilhetes = literal_eval(bilhetes_raw)
-        if not isinstance(bilhetes, list) or not all(isinstance(p, tuple) and len(p) == 2 for p in bilhetes):
-            raise ValueError
+        data = request.get_json()
+        if not data or 'bilhetes' not in data:
+            return jsonify({"message": "Campo 'bilhetes' obrigatório no corpo JSON.", "status": "error"}), 400
+        
+        bilhetes = data['bilhetes']
     except Exception:
-        return jsonify({"message": "Formato de 'bilhetes' inválido. Esperado: [(nome, classe), ...]", "status": "error"}), 400
+        return jsonify({"message": "Corpo da requisição deve ser JSON válido.", "status": "error"}), 400
+
+    if not nif_cliente:
+        return jsonify({"message": "Parâmetro 'nif_cliente' obrigatório.", "status": "error"}), 400
+
+    if not isinstance(bilhetes, list) or not all(
+        isinstance(b, dict) and 'nome' in b and 'classe' in b 
+        for b in bilhetes
+    ):
+        return jsonify({
+            "message": "Formato de 'bilhetes' inválido. Esperado: [{'nome': 'João', 'classe': 'true'}, ...]", 
+            "status": "error"
+        }), 400
 
     with pool.connection() as conn:
         try:
@@ -175,7 +185,9 @@ def compra(voo):
 
                 bilhetes_criados = []
 
-                for nome, classe in bilhetes:
+                for bilhete in bilhetes:
+                    nome = bilhete['nome']
+                    classe = bilhete['classe']
                     prim_classe = classe.lower() == 'true'
                     preco = 200 if prim_classe else 90
 
