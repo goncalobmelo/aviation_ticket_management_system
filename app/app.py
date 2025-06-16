@@ -6,7 +6,6 @@ from logging.config import dictConfig
 
 from flask import Flask, jsonify, request
 from flask_limiter import Limiter
-from ast import literal_eval
 from flask_limiter.util import get_remote_address
 from psycopg.rows import namedtuple_row
 from psycopg_pool import ConnectionPool
@@ -60,11 +59,6 @@ pool = ConnectionPool(
     timeout=5,
 )
 
-def isNIF(nif):
-    if len(nif) != 9 or not nif.isdigit():
-        return False
-    return True
-
 @app.route("/", methods=("GET",))
 @limiter.limit("1 per second")
 def aeroportos():
@@ -108,7 +102,7 @@ def partidas(partida):
 @limiter.limit("1 per second")
 def voos(partida, chegada):
     if partida == chegada:
-        return jsonify({"message": "Partida e chegada devem ser aeroportos diferentes.", "status": "error"}), 404
+        return jsonify({"message": "Os aeroportos de partida e chegada devem ser diferentes.", "status": "error"}), 404
 
     with pool.connection() as conn:
         with conn.cursor() as cur:
@@ -122,12 +116,24 @@ def voos(partida, chegada):
             
             voos = cur.execute(
                 """
-                SELECT no_serie, hora_partida
-                FROM voo
-                WHERE partida = %(partida)s
-                AND chegada = %(chegada)s
-                AND hora_partida > NOW()
-                ORDER BY hora_partida
+                SELECT v.no_serie, v.hora_partida
+                FROM voo v
+                WHERE v.partida = %(partida)s
+                AND v.chegada = %(chegada)s
+                AND v.hora_partida > NOW()
+                AND EXISTS (
+                    SELECT 1 
+                    FROM assento a 
+                    WHERE a.no_serie = v.no_serie 
+                    AND NOT EXISTS (
+                        SELECT 1 
+                        FROM bilhete b 
+                        WHERE b.voo_id = v.id 
+                        AND b.lugar = a.lugar 
+                        AND b.no_serie = a.no_serie
+                    )
+                )
+                ORDER BY v.hora_partida
                 LIMIT 3;
                 """,
                 {"partida": partida, "chegada": chegada},
@@ -151,6 +157,9 @@ def compra(voo):
 
     if not nif_cliente:
         return jsonify({"message": "Parâmetro 'nif_cliente' obrigatório.", "status": "error"}), 400
+    
+    if not nif_cliente.isdigit():
+        return jsonify({"message": "Parâmetro 'nif_cliente' deve ser numérico.", "status": "error"}), 400
 
     if not isinstance(bilhetes, list) or not all(
         isinstance(b, dict) and 'nome' in b and 'classe' in b 
@@ -234,7 +243,7 @@ def checkin(bilhete):
 
             if not data_bilhete:
                 return jsonify({
-                    "message": "Bilhete não encontrado ou já foi usado para check-in.", 
+                    "message": "Bilhete não encontrado ou já foi feito o check-in.", 
                     "status": "error"
                 }), 404
 
@@ -255,9 +264,6 @@ def checkin(bilhete):
                 """,
                 {"no_serie": no_serie, "prim_classe": prim_classe, "voo_id": voo_id}
             ).fetchone()
-
-            if not assento:
-                return jsonify({"message": "Nenhum assento disponível.", "status": "error"}), 404
 
             cur.execute(
                 "UPDATE bilhete SET lugar = %(lugar)s, no_serie = %(no_serie)s WHERE id = %(bilhete)s",
