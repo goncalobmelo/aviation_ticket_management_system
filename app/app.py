@@ -148,10 +148,10 @@ def compra(voo):
     
     try:
         data = request.get_json()
-        if not data or 'bilhetes' not in data:
+        if not data:
             return jsonify({"message": "Campo 'bilhetes' obrigatório no corpo JSON.", "status": "error"}), 400
         
-        bilhetes = data['bilhetes']
+        bilhetes = data
     except Exception:
         return jsonify({"message": "Corpo da requisição deve ser JSON válido.", "status": "error"}), 400
 
