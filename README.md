@@ -4,7 +4,7 @@ A comprehensive database system for aviation ticket management, featuring RESTfu
 
 ## Overview
 
-**Context:** Academic project for Database Systems course  
+**Context:** Academic project for Databases course  
 **Duration:** April - June 2025
 **Team Size:** Team of 3
 **Role:** Team member - contributed to all components
