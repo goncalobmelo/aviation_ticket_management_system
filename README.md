@@ -4,10 +4,10 @@ A comprehensive database system for aviation ticket management, featuring RESTfu
 
 ## Overview
 
-**Context:** Academic project for Databases course  
-**Duration:** April - June 2025
-**Team Size:** Team of 3
-**Role:** Team member - contributed to all components
+- **Context:** Academic project for Databases course  
+- **Duration:** April - June 2025
+- **Team Size:** Team of 3
+- **Role:** Team member - contributed to all components
 
 Developed to simulate a real-world airline reservation system handling complex booking 
 operations, seat assignments, and sales transactions. The system enforces strict data 
