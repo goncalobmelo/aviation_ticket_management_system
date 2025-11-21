@@ -1,6 +1,6 @@
 # Aviation Ticket Management System
 
-A comprehensive database system for aviation ticket management, featuring RESTful API,complex integrity constraints, and OLAP analytics.
+A comprehensive database system for aviation ticket management, featuring RESTful API, complex integrity constraints, and OLAP analytics.
 
 ## Overview
 
